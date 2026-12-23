@@ -1,0 +1,43 @@
+name: Verify and publish Daystar TV trial
+on:
+  push:
+    tags: ['daystar-test-v1']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-daystar-test-v1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'emkosi/satsync-releases' && github.ref == 'refs/tags/daystar-test-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify the signed trial before publication
+        run: |
+          cmp daystar-test.pem trial/daystar-test.pem
+          python3 -I verify.py trial
+      - name: Create a draft, check all five files, then publish only as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: emkosi/satsync-releases
+          TAG: daystar-test-v1
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --draft --prerelease \
+            --title "Daystar TV • SatSync • test 1" \
+            --notes-file NOTES.md \
+            trial/manifest.json trial/manifest.sig trial/daystar-test.pem \
+            trial/SatSync-Daystar-TV-test-v1.zip trial/1_0_1_30D_C94_3_EB0000_0_0_0.png
+          target="$RUNNER_TEMP/roundtrip"
+          gh release download "$TAG" --dir "$target" --pattern '*'
+          diff -qr trial "$target"
+          python3 -I verify.py "$target"
+          gh release edit "$TAG" --draft=false --prerelease
